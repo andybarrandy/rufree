@@ -1,0 +1,9 @@
+{
+  "name": "rufree",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Mobile-friendly group availability scheduler",
+  "main": "server.js",
+  "engines": { "node": ">=22.13" },
+  "scripts": { "start": "node server.js" }
+}
