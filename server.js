@@ -53,6 +53,10 @@ db.exec(`
 if (!db.prepare("SELECT 1 FROM pragma_table_info('people') WHERE name = 'maybe'").get()) {
   db.exec("ALTER TABLE people ADD COLUMN maybe TEXT NOT NULL DEFAULT '[]'");
 }
+// migration: organizer can hide the group grid from guests
+if (!db.prepare("SELECT 1 FROM pragma_table_info('events') WHERE name = 'show_group'").get()) {
+  db.exec('ALTER TABLE events ADD COLUMN show_group INTEGER NOT NULL DEFAULT 1');
+}
 
 // ---------- helpers ----------
 const sha256 = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
@@ -131,6 +135,7 @@ function publicEvent(ev) {
   return {
     id: ev.id, title: ev.title, kind: ev.kind, days,
     start: ev.start_min, end: ev.end_min, slot: ev.slot_min, slotsPerDay,
+    showGroup: !!ev.show_group,
   };
 }
 function isAdmin(req, ev) {
@@ -159,7 +164,8 @@ function validateCreate(b) {
   if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end > 1440 || end <= start)
     throw new HttpError(400, 'The end time must be after the start time');
   if (start % slot || end % slot) throw new HttpError(400, 'Times must line up with the slot length');
-  return { title, kind, days, start, end, slot };
+  const showGroup = b.showGroup === false ? 0 : 1;
+  return { title, kind, days, start, end, slot, showGroup };
 }
 
 // ---------- routes ----------
@@ -172,8 +178,8 @@ async function api(req, res, parts) {
     const v = validateCreate(await readJson(req));
     const id = newId(10);
     const adminKey = newSecret();
-    db.prepare('INSERT INTO events (id, admin_hash, title, kind, days, start_min, end_min, slot_min, created_at) VALUES (?,?,?,?,?,?,?,?,?)')
-      .run(id, sha256(adminKey), v.title, v.kind, JSON.stringify(v.days), v.start, v.end, v.slot, Date.now());
+    db.prepare('INSERT INTO events (id, admin_hash, title, kind, days, start_min, end_min, slot_min, show_group, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)')
+      .run(id, sha256(adminKey), v.title, v.kind, JSON.stringify(v.days), v.start, v.end, v.slot, v.showGroup, Date.now());
     return send(res, 201, { id, adminKey });
   }
 
@@ -196,19 +202,24 @@ async function api(req, res, parts) {
       list.push({ id: p.id, name: p.name, slots: s, maybe: mb });
     }
     const admin = isAdmin(req, ev);
-    const out = { event: publicEvent(ev), counts, responded, joined: people.length, admin };
+    // guests get no group data at all when the organizer has hidden it
+    const out = { event: publicEvent(ev), counts: admin || ev.show_group ? counts : null, responded, joined: people.length, admin };
     if (admin) out.people = list;
     return send(res, 200, out);
   }
 
-  // PATCH /api/events/:id  (admin) rename
+  // PATCH /api/events/:id  (admin) rename and/or show/hide group grid
   if (!sub && method === 'PATCH') {
     if (!isAdmin(req, ev)) throw new HttpError(403, 'Admin link required');
     const b = await readJson(req);
-    const title = cleanName(b.title).slice(0, LIMITS.titleLen);
-    if (!title) throw new HttpError(400, 'Title cannot be empty');
-    db.prepare('UPDATE events SET title = ? WHERE id = ?').run(title, ev.id);
-    return send(res, 200, { ok: true, title });
+    let title = ev.title, show = ev.show_group;
+    if (b.title !== undefined) {
+      title = cleanName(b.title).slice(0, LIMITS.titleLen);
+      if (!title) throw new HttpError(400, 'Title cannot be empty');
+    }
+    if (typeof b.showGroup === 'boolean') show = b.showGroup ? 1 : 0;
+    db.prepare('UPDATE events SET title = ?, show_group = ? WHERE id = ?').run(title, show, ev.id);
+    return send(res, 200, { ok: true, title, showGroup: !!show });
   }
 
   // DELETE /api/events/:id  (admin)

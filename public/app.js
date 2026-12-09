@@ -118,6 +118,7 @@
       b.onclick = () => { slot = v; slotSeg.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); };
       slotSeg.append(b);
     }
+    const showGroupCb = h('input', { type: 'checkbox', id: 'showgroup', checked: true });
     const err = h('div', { class: 'error', role: 'alert' });
     const createBtn = h('button', { class: 'btn primary', type: 'submit', text: 'Create event', style: 'width:100%' });
 
@@ -196,12 +197,14 @@
       h('div', null, h('div', { style: 'font-weight:600;margin-bottom:6px', text: 'Between' }),
         h('div', { class: 'two' }, h('label', null, h('span', { class: 'small muted', text: 'Earliest' }), startSel), h('label', null, h('span', { class: 'small muted', text: 'Latest' }), endSel))),
       h('div', null, h('div', { style: 'font-weight:600;margin-bottom:6px', text: 'Time slots' }), slotSeg),
+      h('label', { class: 'check', for: 'showgroup' }, showGroupCb,
+        h('span', null, h('strong', { text: 'Let guests see the group grid' }), h('span', { class: 'small muted', style: 'display:block', text: 'Turn off if you\'d rather people answer without seeing when others are free. You always see it.' }))),
       createBtn, err);
 
     form.addEventListener('submit', async (e) => {
       e.preventDefault(); err.textContent = '';
       const days = st.kind === 'dates' ? [...st.dates] : [...st.weekdays];
-      const body = { title: title.value, kind: st.kind, days, start: Number(startSel.value), end: Number(endSel.value), slot };
+      const body = { title: title.value, kind: st.kind, days, start: Number(startSel.value), end: Number(endSel.value), slot, showGroup: showGroupCb.checked };
       if (!body.title.trim()) { err.textContent = 'Give the event a name.'; title.focus(); return; }
       if (!days.length) { err.textContent = 'Pick at least one day.'; return; }
       if (body.end <= body.start) { err.textContent = 'The latest time must be after the earliest time.'; return; }
@@ -279,7 +282,8 @@
     const groupPanel = h('section', { class: 'panel' });
     const pagerTop = h('div');
     const adminCard = h('div');
-    $app.replaceChildren(titleEl, sub, shareCard, pagerTop, h('div', { class: 'grids' }, minePanel, groupPanel), adminCard);
+    const gridsEl = h('div', { class: 'grids' }, minePanel, groupPanel);
+    $app.replaceChildren(titleEl, sub, shareCard, pagerTop, gridsEl, adminCard);
 
     function renderSub() {
       const ev = S.ev;
@@ -464,6 +468,13 @@
       return `rgba(47,143,87,${a.toFixed(3)})`;
     };
     function renderGroup() {
+      const hidden = !S.admin && !S.counts;
+      gridsEl.classList.toggle('solo', hidden);
+      if (hidden) {
+        groupGrid = null;
+        groupPanel.replaceChildren(h('p', { class: 'small muted', style: 'margin:0', text: 'The organizer has kept everyone else\'s answers private.' }));
+        return;
+      }
       const max = Math.max(S.joined ? S.responded : 0, 1);
       const total = S.responded;
       groupPanel.replaceChildren();
@@ -474,6 +485,7 @@
       groupPanel.append(
         h('h2', null, h('span', { text: 'Everyone' })),
         h('div', { class: 'legend' }, h('span', { text: `0/${total} free` }), ramp, h('span', { text: `${total}/${total} free` })),
+        S.admin && !S.ev.showGroup ? h('p', { class: 'hint', style: 'margin-bottom:0', text: 'Hidden from guests. Only you can see this.' }) : null,
         h('p', { class: 'hint', text: S.admin ? (canHover ? 'Hover over a time to see who\'s free.' : 'Tap a time to see who\'s free.') : (total ? 'Darker green means more people are free.' : 'Nobody has responded yet.') }),
         groupGrid);
       if (S.admin) wireWho(groupGrid);
@@ -557,10 +569,20 @@
         catch (e) { toast(e.message); }
       } });
       const renameRow = h('div', { class: 'row', style: 'margin-top:14px' }, renameBtn, delBtn);
+      const sg = h('input', { type: 'checkbox', id: 'sg-admin', checked: S.ev.showGroup || null });
+      sg.onchange = async () => {
+        sg.disabled = true;
+        try { const r = await api('PATCH', `/api/events/${id}`, { showGroup: sg.checked }, adminHeaders());
+          S.ev.showGroup = r.showGroup; renderGroup(); toast(r.showGroup ? 'Guests can see the group grid' : 'Group grid hidden from guests'); }
+        catch (e) { sg.checked = !sg.checked; toast(e.message); }
+        finally { sg.disabled = false; }
+      };
+      const sgRow = h('label', { class: 'check', for: 'sg-admin', style: 'margin-top:14px' }, sg,
+        h('span', null, h('strong', { text: 'Let guests see the group grid' }), h('span', { class: 'small muted', style: 'display:block', text: 'When off, guests only see their own grid. You always see everything.' })));
       adminCard.append(h('div', { class: 'card' },
         h('h2', { text: `People (${S.people.length})` }),
         h('div', { class: 'small muted', text: 'Only you see this. Removing someone deletes their answers and frees their name.' }),
-        list, renameRow));
+        list, sgRow, renameRow));
     }
 
     function renderAll() { renderPager(); renderMine(); renderGroup(); }
