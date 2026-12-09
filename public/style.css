@@ -1,7 +1,7 @@
 :root {
-  --green: #2f8f57;
-  --green-dark: #236e42;
-  --green-soft: #e6f3eb;
+  --green: #158a86;
+  --green-dark: #0e6865;
+  --green-soft: #e3f3f2;
   --off: #f1efed;
   --ink: #1d2320;
   --muted: #66706a;
@@ -75,7 +75,7 @@ input[type=text]:focus, select:focus { outline: 2px solid var(--green); outline-
 .cal-day.blank { visibility: hidden; }
 
 /* ---- share box ---- */
-.share { background: var(--green-soft); border-color: #bfdfcb; }
+.share { background: var(--green-soft); border-color: #b5dedb; }
 .linkbox { display: flex; gap: 8px; align-items: stretch; margin-top: 8px; }
 .linkbox input { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 14px; padding: 10px; background: #fff; }
 .adminnote { border-left: 3px solid #d39b2a; background: #fff8ea; padding: 10px 12px; border-radius: 6px; font-size: 14px; }

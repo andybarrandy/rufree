@@ -465,7 +465,7 @@
       if (!n || !max) return '#fff';
       const t = n / max; // light → full green
       const a = 0.18 + 0.82 * t;
-      return `rgba(47,143,87,${a.toFixed(3)})`;
+      return `rgba(21,138,134,${a.toFixed(3)})`;
     };
     function renderGroup() {
       const hidden = !S.admin && !S.counts;
@@ -485,8 +485,8 @@
       groupPanel.append(
         h('h2', null, h('span', { text: 'Everyone' })),
         h('div', { class: 'legend' }, h('span', { text: `0/${total} free` }), ramp, h('span', { text: `${total}/${total} free` })),
-        S.admin && !S.ev.showGroup ? h('p', { class: 'hint', style: 'margin-bottom:0', text: 'Hidden from guests. Only you can see this.' }) : null,
-        h('p', { class: 'hint', text: S.admin ? (canHover ? 'Hover over a time to see who\'s free.' : 'Tap a time to see who\'s free.') : (total ? 'Darker green means more people are free.' : 'Nobody has responded yet.') }),
+        S.admin && !S.ev.showGroup ? h('p', { class: 'hint', style: 'margin-bottom:0', text: 'Hidden from guests. Only you can see this.' }) : '',
+        h('p', { class: 'hint', text: S.admin ? (canHover ? 'Hover over a time to see who\'s free.' : 'Tap a time to see who\'s free.') : (total ? 'Darker means more people are free.' : 'Nobody has responded yet.') }),
         groupGrid);
       if (S.admin) wireWho(groupGrid);
     }
