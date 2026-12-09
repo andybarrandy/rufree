@@ -143,3 +143,15 @@ input[type=text]:focus, select:focus { outline: 2px solid var(--green); outline-
 .evlist { list-style: none; padding: 0; margin: 6px 0 0; }
 .evlist li { padding: 8px 0; border-top: 1px solid var(--line); }
 .evlist li:first-child { border-top: 0; }
+
+/* ---- maybe ---- */
+:root { --maybe: #e8b23a; }
+.sw.maybe { background: var(--maybe); border-color: #c8921c; background-image: repeating-linear-gradient(135deg, rgba(255,255,255,.35) 0 3px, transparent 3px 6px); }
+.grid .c.maybe { background-color: var(--maybe); background-image: repeating-linear-gradient(135deg, rgba(255,255,255,.3) 0 4px, transparent 4px 8px); }
+.seg.brush button { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 6px 14px; }
+.seg.brush button[aria-pressed=true].free { background: var(--green); color: #fff; }
+.seg.brush button[aria-pressed=true].maybe { background: #8a5d00; color: #fff; }
+.seg.brush button[aria-pressed=true] .sw { border-color: #fff; }
+.who { width: 340px; }
+.who .cols { grid-template-columns: 1fr 1fr 1fr; }
+.who .cols .mb b { color: #8a5d00; }

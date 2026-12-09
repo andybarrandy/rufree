@@ -242,7 +242,7 @@
       id, ev: null, counts: [], people: [], responded: 0, joined: 0, admin: false,
       adminKey: store.get(`rufree:${id}:admin`) || '',
       me: null, // {name, token, slots:Set}
-      page: 0, painting: false,
+      page: 0, painting: false, brush: 'free',
     };
     const inviteUrl = `${location.origin}/e/${id}`;
     const adminHeaders = () => (S.adminKey ? { 'X-Admin-Key': S.adminKey } : {});
@@ -267,7 +267,7 @@
     // Reconnect with stored token
     const tok = store.get(`rufree:${id}:tok`);
     if (tok) {
-      try { const r = await api('POST', `/api/events/${id}/join`, { token: tok }); S.me = { name: r.name, token: tok, slots: new Set(r.slots) }; }
+      try { const r = await api('POST', `/api/events/${id}/join`, { token: tok }); S.me = { name: r.name, token: tok, slots: new Set(r.slots), maybe: new Set(r.maybe || []) }; }
       catch (e) { if (e.status === 404) { store.del(`rufree:${id}:tok`); toast('Your earlier answers were removed by the organizer.'); } }
     }
 
@@ -350,7 +350,11 @@
     const status = h('div', { class: 'status', 'aria-live': 'polite' });
     function paintMine() {
       if (!myGrid || !S.me) return;
-      for (const c of myGrid.querySelectorAll('.c')) c.classList.toggle('on', S.me.slots.has(+c.dataset.i));
+      for (const c of myGrid.querySelectorAll('.c')) {
+        const i = +c.dataset.i;
+        c.classList.toggle('on', S.me.slots.has(i));
+        c.classList.toggle('maybe', S.me.maybe.has(i));
+      }
     }
     function renderMine() {
       minePanel.replaceChildren();
@@ -370,7 +374,7 @@
           try {
             const r = await api('POST', `/api/events/${id}/join`, { name: inp.value });
             store.set(`rufree:${id}:tok`, r.token);
-            S.me = { name: r.name, token: r.token, slots: new Set(r.slots) };
+            S.me = { name: r.name, token: r.token, slots: new Set(r.slots), maybe: new Set(r.maybe || []) };
             renderMine();
             await refresh(); renderGroup(); renderSub(); renderAdmin();
           } catch (ex) { e.textContent = ex.message; go.disabled = false; }
@@ -386,10 +390,16 @@
         copyText(`${inviteUrl}#t=${S.me.token}`, 'Personal edit link copied. Open it on your other device.');
       } });
       myGrid = buildGrid('mine');
+      const brushSeg = h('div', { class: 'seg brush', role: 'group', 'aria-label': 'What you are marking' });
+      for (const [k, label] of [['free', 'Free'], ['maybe', 'Maybe']]) {
+        const b = h('button', { type: 'button', class: k, 'aria-pressed': String(S.brush === k) }, h('span', { class: `sw ${k === 'free' ? 'on' : 'maybe'}` }), ` ${label}`);
+        b.onclick = () => { S.brush = k; brushSeg.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); };
+        brushSeg.append(b);
+      }
       minePanel.append(
         h('h2', null, h('span', { text: `${S.me.name}'s availability` })),
-        h('div', { class: 'legend' }, h('span', null, h('span', { class: 'sw off' }), ' Not free'), h('span', null, h('span', { class: 'sw on' }), ' Free'), status),
-        h('p', { class: 'hint', text: canHover ? 'Click and drag to mark when you\'re free. Drag over green to clear it. Saves automatically.' : 'Tap or drag on the grid to mark when you\'re free. To scroll, drag the times on the left. Saves automatically.' }),
+        h('div', { class: 'row', style: 'margin:6px 0 4px;justify-content:space-between' }, h('div', { class: 'row', style: 'gap:8px' }, h('span', { class: 'small muted', text: 'Marking:' }), brushSeg), status),
+        h('p', { class: 'hint', text: canHover ? 'Click and drag to mark times. Drag over the same color to clear it. Saves automatically.' : 'Tap or drag on the grid to mark times. Drag over the same color to clear it. To scroll, drag the times on the left. Saves automatically.' }),
         myGrid,
         h('div', { class: 'row small', style: 'margin-top:10px;gap:16px' }, another, notYou));
       paintMine();
@@ -399,20 +409,28 @@
 
     // painting: press on a cell, drag to make a rectangle; mode follows the first cell.
     function wirePainting(grid) {
-      let anchor = null, mode = true, base = null, last = null;
+      let anchor = null, mode = null, base = null, last = null;
       const cellAt = (x, y) => { const el = document.elementFromPoint(x, y); return el && el.closest && el.closest('.grid.mine .c'); };
       const apply = (cell) => {
         if (!cell || cell === last) return; last = cell;
         const d0 = Math.min(+anchor.dataset.d, +cell.dataset.d), d1 = Math.max(+anchor.dataset.d, +cell.dataset.d);
         const s0 = Math.min(+anchor.dataset.s, +cell.dataset.s), s1 = Math.max(+anchor.dataset.s, +cell.dataset.s);
-        const next = new Set(base);
-        for (let d = d0; d <= d1; d++) for (let s = s0; s <= s1; s++) { const i = d * S.ev.slotsPerDay + s; mode ? next.add(i) : next.delete(i); }
-        S.me.slots = next; paintMine();
+        const free = new Set(base.free), maybe = new Set(base.maybe);
+        for (let d = d0; d <= d1; d++) for (let s = s0; s <= s1; s++) {
+          const i = d * S.ev.slotsPerDay + s;
+          free.delete(i); maybe.delete(i);
+          if (mode === 'free') free.add(i); else if (mode === 'maybe') maybe.add(i);
+        }
+        S.me.slots = free; S.me.maybe = maybe; paintMine();
       };
       grid.addEventListener('pointerdown', (e) => {
         const cell = e.target.closest('.c'); if (!cell || (e.pointerType === 'mouse' && e.button !== 0)) return;
         e.preventDefault();
-        anchor = cell; last = null; base = new Set(S.me.slots); mode = !base.has(+cell.dataset.i); S.painting = true;
+        const i0 = +cell.dataset.i;
+        const cur = S.me.slots.has(i0) ? 'free' : S.me.maybe.has(i0) ? 'maybe' : null;
+        // starting on the brush's own color clears; anything else paints with the brush
+        mode = cur === S.brush ? null : S.brush;
+        anchor = cell; last = null; base = { free: new Set(S.me.slots), maybe: new Set(S.me.maybe) }; S.painting = true;
         try { grid.setPointerCapture(e.pointerId); } catch {}
         apply(cell);
       });
@@ -427,7 +445,7 @@
       if (saving) return; if (!dirty || !S.me) return;
       saving = true; dirty = false;
       try {
-        await api('PUT', `/api/events/${id}/me`, { token: S.me.token, slots: [...S.me.slots] });
+        await api('PUT', `/api/events/${id}/me`, { token: S.me.token, slots: [...S.me.slots], maybe: [...S.me.maybe] });
         status.textContent = 'Saved ✓';
         await refresh(); renderGroup(); renderSub(); renderAdmin();
       } catch (e) {
@@ -467,13 +485,13 @@
       const ev = S.ev;
       const d = Math.floor(i / ev.slotsPerDay), s = i % ev.slotsPerDay;
       const a = ev.start + s * ev.slot;
-      const yes = [], no = [];
-      for (const p of S.people) (p.slots.includes(i) ? yes : no).push(p.name);
+      const yes = [], mb = [], no = [];
+      for (const p of S.people) (p.slots.includes(i) ? yes : (p.maybe || []).includes(i) ? mb : no).push(p.name);
       const list = (arr) => h('ul', null, arr.length ? arr.map((n) => h('li', { text: n })) : h('li', { class: 'muted', text: '—' }));
       return h('div', { class: 'who' },
-        h('h3', { text: `${yes.length} of ${S.people.length} free` }),
+        h('h3', { text: `${yes.length + mb.length} of ${S.people.length} free${mb.length ? ` (${mb.length} maybe)` : ''}` }),
         h('div', { class: 'when', text: `${dayLabel(ev, d).long} · ${fmtTime(a)} – ${fmtTime(a + ev.slot)}` }),
-        h('div', { class: 'cols' }, h('div', { class: 'yes' }, h('b', { text: 'Free' }), list(yes)), h('div', null, h('b', { text: 'Not free' }), list(no))));
+        h('div', { class: 'cols' }, h('div', { class: 'yes' }, h('b', { text: 'Free' }), list(yes)), h('div', { class: 'mb' }, h('b', { text: 'Maybe' }), list(mb)), h('div', null, h('b', { text: 'Not free' }), list(no))));
     }
     function clearHover() { if (groupGrid) groupGrid.querySelectorAll('.c.hover').forEach((x) => x.classList.remove('hover')); }
     function closeSheet() { if (sheet) { sheet.remove(); sheet = null; } clearHover(); }
@@ -511,9 +529,10 @@
       const list = h('ul', { class: 'people' });
       if (!S.people.length) list.append(h('li', { class: 'muted', text: 'No one has joined yet.' }));
       for (const p of S.people) {
-        const hrs = (p.slots.length * S.ev.slot) / 60;
+        const fmtH = (n) => { const x = (n * S.ev.slot) / 60; return x % 1 ? x.toFixed(1) : String(x); };
+        const mbn = (p.maybe || []).length;
         list.append(h('li', null,
-          h('div', null, h('div', { class: 'nm', text: p.name }), h('div', { class: 'meta', text: p.slots.length ? `${hrs % 1 ? hrs.toFixed(1) : hrs} hr marked free` : 'Joined, nothing marked yet' })),
+          h('div', null, h('div', { class: 'nm', text: p.name }), h('div', { class: 'meta', text: p.slots.length || mbn ? `${fmtH(p.slots.length)} hr free` + (mbn ? ` · ${fmtH(mbn)} hr maybe` : '') : 'Joined, nothing marked yet' })),
           h('button', { class: 'btn small danger', text: 'Remove', onclick: async () => {
             if (!confirm(`Remove ${p.name}'s answers? This also frees the name so it can be used again.`)) return;
             try { await api('DELETE', `/api/events/${id}/people/${p.id}`, null, adminHeaders()); toast(`Removed ${p.name}`);

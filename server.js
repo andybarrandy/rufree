@@ -49,6 +49,10 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS people_token ON people (event_id, token_hash);
 `);
+// migration: "maybe" slots (added after first release)
+if (!db.prepare("SELECT 1 FROM pragma_table_info('people') WHERE name = 'maybe'").get()) {
+  db.exec("ALTER TABLE people ADD COLUMN maybe TEXT NOT NULL DEFAULT '[]'");
+}
 
 // ---------- helpers ----------
 const sha256 = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
@@ -179,15 +183,17 @@ async function api(req, res, parts) {
   // GET /api/events/:id  — event + group counts (+ names for admin)
   if (!sub && method === 'GET') {
     const { total } = shape(ev);
-    const people = db.prepare('SELECT id, name, slots FROM people WHERE event_id = ? ORDER BY id').all(ev.id);
+    const people = db.prepare('SELECT id, name, slots, maybe FROM people WHERE event_id = ? ORDER BY id').all(ev.id);
     const counts = new Array(total).fill(0);
     let responded = 0;
     const list = [];
     for (const p of people) {
       const s = JSON.parse(p.slots);
-      if (s.length) responded++;
-      for (const i of s) if (i >= 0 && i < total) counts[i]++;
-      list.push({ id: p.id, name: p.name, slots: s });
+      const mb = JSON.parse(p.maybe);
+      if (s.length || mb.length) responded++;
+      // the group view lumps "maybe" in with "free"
+      for (const i of new Set([...s, ...mb])) if (i >= 0 && i < total) counts[i]++;
+      list.push({ id: p.id, name: p.name, slots: s, maybe: mb });
     }
     const admin = isAdmin(req, ev);
     const out = { event: publicEvent(ev), counts, responded, joined: people.length, admin };
@@ -218,7 +224,7 @@ async function api(req, res, parts) {
     // Returning with a token (same device, or "edit from another device" link)
     if (b.token) {
       const p = personByToken(ev, b.token);
-      if (p) return send(res, 200, { name: p.name, slots: JSON.parse(p.slots), token: b.token });
+      if (p) return send(res, 200, { name: p.name, slots: JSON.parse(p.slots), maybe: JSON.parse(p.maybe), token: b.token });
       if (!b.name) throw new HttpError(404, 'That edit link no longer works. The organizer may have removed it.');
     }
     const name = cleanName(b.name).slice(0, LIMITS.nameLen);
@@ -231,7 +237,7 @@ async function api(req, res, parts) {
     const token = newSecret();
     db.prepare('INSERT INTO people (event_id, name, name_key, token_hash, slots, updated_at) VALUES (?,?,?,?,?,?)')
       .run(ev.id, name, key, sha256(token), '[]', Date.now());
-    return send(res, 201, { name, slots: [], token });
+    return send(res, 201, { name, slots: [], maybe: [], token });
   }
 
   // PUT /api/events/:id/me  {token, slots}
@@ -240,10 +246,13 @@ async function api(req, res, parts) {
     const p = personByToken(ev, b.token);
     if (!p) throw new HttpError(403, 'Your answers were reset by the organizer. Reload to start again.');
     const { total } = shape(ev);
-    if (!Array.isArray(b.slots)) throw new HttpError(400, 'Bad slots');
-    const slots = [...new Set(b.slots.map(Number).filter((i) => Number.isInteger(i) && i >= 0 && i < total))].sort((a, c) => a - c);
-    db.prepare('UPDATE people SET slots = ?, updated_at = ? WHERE id = ?').run(JSON.stringify(slots), Date.now(), p.id);
-    return send(res, 200, { ok: true, count: slots.length });
+    if (!Array.isArray(b.slots) || (b.maybe != null && !Array.isArray(b.maybe))) throw new HttpError(400, 'Bad slots');
+    const clean = (arr) => [...new Set(arr.map(Number).filter((i) => Number.isInteger(i) && i >= 0 && i < total))].sort((a, c) => a - c);
+    const slots = clean(b.slots);
+    const free = new Set(slots);
+    const maybe = clean(b.maybe || []).filter((i) => !free.has(i)); // a slot is free OR maybe, never both
+    db.prepare('UPDATE people SET slots = ?, maybe = ?, updated_at = ? WHERE id = ?').run(JSON.stringify(slots), JSON.stringify(maybe), Date.now(), p.id);
+    return send(res, 200, { ok: true, count: slots.length, maybe: maybe.length });
   }
 
   // DELETE /api/events/:id/people/:pid  (admin) — removes answers and frees the name
