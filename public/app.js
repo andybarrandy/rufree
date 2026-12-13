@@ -359,8 +359,9 @@
     function setSaveState(state, msg) {
       clearTimeout(barTimer);
       const label = { idle: '✓ All changes saved', saving: 'Saving…', saved: '✓ Saved', retrying: 'Couldn\'t save. Retrying…', failed: msg || 'Not saved. Check your connection.' }[state];
+      // short, fixed-width label inline so the grid never shifts while someone is painting
       status.className = `status pill ${state}`;
-      status.textContent = state === 'saved' ? '✓ All changes saved' : label;
+      status.textContent = { idle: '✓ Saved', saving: 'Saving…', saved: '✓ Saved', retrying: 'Retrying…', failed: '⚠ Not saved' }[state];
       saveBar.className = `savebar show ${state}`;
       saveBar.replaceChildren(h('span', { text: label }));
       if (state === 'failed') saveBar.append(h('button', { class: 'btn small', text: 'Try again', onclick: () => { dirty = true; retries = 0; save(); } }));
@@ -428,7 +429,7 @@
       minePanel.append(
         welcome,
         h('h2', null, h('span', { text: `${S.me.name}'s availability` })),
-        h('div', { class: 'row', style: 'margin:6px 0 4px;justify-content:space-between' }, h('div', { class: 'row', style: 'gap:8px' }, h('span', { class: 'small muted', text: 'Marking:' }), brushSeg), status),
+        h('div', { class: 'row', style: 'margin:6px 0 4px;justify-content:space-between;flex-wrap:nowrap;gap:8px' }, h('div', { class: 'row', style: 'gap:8px;flex-wrap:nowrap' }, h('span', { class: 'small muted', text: 'Marking:' }), brushSeg), status),
         h('p', { class: 'hint', text: canHover ? 'Click and drag to mark times. Drag over the same color to clear it. Saves automatically.' : 'Tap or drag on the grid to mark times. Drag over the same color to clear it. To scroll, drag the times on the left. Saves automatically.' }),
         myGrid,
         doneBtn,

@@ -168,7 +168,8 @@ input[type=text]:focus, select:focus { outline: 2px solid var(--green); outline-
 .savebar { position: fixed; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom)); transform: translate(-50%, 30px); opacity: 0; pointer-events: none;
   display: flex; align-items: center; gap: 12px; padding: 12px 18px; border-radius: 14px; font-weight: 600; font-size: 15px; z-index: 55;
   background: var(--ink); color: #fff; box-shadow: 0 8px 24px rgba(0,0,0,.2); transition: opacity .2s, transform .2s; max-width: calc(100% - 24px); }
-.savebar.show { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+.savebar.show { opacity: 1; transform: translate(-50%, 0); }
+.savebar.show.failed { pointer-events: auto; }
 .savebar.saved { background: var(--green-dark); }
 .savebar.failed, .savebar.retrying { background: var(--danger); }
 .savebar .btn { min-height: 34px; background: #fff; color: var(--danger); border-color: #fff; }
@@ -185,3 +186,5 @@ input[type=text]:focus, select:focus { outline: 2px solid var(--green); outline-
 .person-toggle[aria-expanded=true] .chev { transform: rotate(90deg); }
 .person-grid { margin: 8px 0 6px; max-width: 520px; }
 .grid.person .c { cursor: default; }
+.status.pill { min-width: 92px; justify-content: center; white-space: nowrap; flex: none; }
+@media (max-width: 380px) { .status.pill { min-width: 0; padding: 4px 8px; } .seg.brush button { padding: 6px 10px; } }
