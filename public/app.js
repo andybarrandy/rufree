@@ -32,10 +32,10 @@
     t.textContent = msg; t.classList.add('show');
     clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 2200);
   }
-  async function api(method, url, body, headers = {}) {
+  async function api(method, url, body, headers = {}, opts = {}) {
     const res = await fetch(url, {
       method, headers: { 'Content-Type': 'application/json', ...headers },
-      body: body ? JSON.stringify(body) : undefined,
+      body: body ? JSON.stringify(body) : undefined, keepalive: !!opts.keepalive,
     });
     let data = {};
     try { data = await res.json(); } catch {}
@@ -245,7 +245,7 @@
       id, ev: null, counts: [], people: [], responded: 0, joined: 0, admin: false,
       adminKey: store.get(`rufree:${id}:admin`) || '',
       me: null, // {name, token, slots:Set}
-      page: 0, painting: false, brush: 'free',
+      page: 0, painting: false, brush: 'free', viewing: new Set(), justJoined: false, done: false,
     };
     const inviteUrl = `${location.origin}/e/${id}`;
     const adminHeaders = () => (S.adminKey ? { 'X-Admin-Key': S.adminKey } : {});
@@ -352,6 +352,21 @@
     // ---- my availability ----
     let myGrid = null;
     const status = h('div', { class: 'status', 'aria-live': 'polite' });
+    const saveBar = h('div', { class: 'savebar', role: 'status', 'aria-live': 'polite' });
+    document.body.append(saveBar);
+    let barTimer = null;
+    // state: 'idle' | 'saving' | 'saved' | 'retrying' | 'failed'
+    function setSaveState(state, msg) {
+      clearTimeout(barTimer);
+      const label = { idle: '✓ All changes saved', saving: 'Saving…', saved: '✓ Saved', retrying: 'Couldn\'t save. Retrying…', failed: msg || 'Not saved. Check your connection.' }[state];
+      status.className = `status pill ${state}`;
+      status.textContent = state === 'saved' ? '✓ All changes saved' : label;
+      saveBar.className = `savebar show ${state}`;
+      saveBar.replaceChildren(h('span', { text: label }));
+      if (state === 'failed') saveBar.append(h('button', { class: 'btn small', text: 'Try again', onclick: () => { dirty = true; retries = 0; save(); } }));
+      if (state === 'saved') barTimer = setTimeout(() => saveBar.classList.remove('show'), 2200);
+      if (state === 'idle') saveBar.classList.remove('show');
+    }
     function paintMine() {
       if (!myGrid || !S.me) return;
       for (const c of myGrid.querySelectorAll('.c')) {
@@ -379,6 +394,7 @@
             const r = await api('POST', `/api/events/${id}/join`, { name: inp.value });
             store.set(`rufree:${id}:tok`, r.token);
             S.me = { name: r.name, token: r.token, slots: new Set(r.slots), maybe: new Set(r.maybe || []) };
+            S.justJoined = true;
             renderMine();
             await refresh(); renderGroup(); renderSub(); renderAdmin();
           } catch (ex) { e.textContent = ex.message; go.disabled = false; }
@@ -400,15 +416,37 @@
         b.onclick = () => { S.brush = k; brushSeg.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); };
         brushSeg.append(b);
       }
+      const doneBtn = h('button', { class: 'btn primary', style: 'width:100%;margin-top:12px', text: 'I\'m done', onclick: async () => {
+        doneBtn.disabled = true; doneBtn.textContent = 'Saving…';
+        clearTimeout(saveTimer); dirty = true; const ok = await save();
+        doneBtn.disabled = false; doneBtn.textContent = 'I\'m done';
+        if (ok) { S.done = true; renderDone(); }
+      } });
+      const welcome = S.justJoined ? h('div', { class: 'banner', role: 'status' },
+        h('strong', { text: `You're in, ${S.me.name}.` }), ' Now mark when you\'re free. Every change saves automatically.') : '';
+      S.justJoined = false;
       minePanel.append(
+        welcome,
         h('h2', null, h('span', { text: `${S.me.name}'s availability` })),
         h('div', { class: 'row', style: 'margin:6px 0 4px;justify-content:space-between' }, h('div', { class: 'row', style: 'gap:8px' }, h('span', { class: 'small muted', text: 'Marking:' }), brushSeg), status),
         h('p', { class: 'hint', text: canHover ? 'Click and drag to mark times. Drag over the same color to clear it. Saves automatically.' : 'Tap or drag on the grid to mark times. Drag over the same color to clear it. To scroll, drag the times on the left. Saves automatically.' }),
         myGrid,
-        h('div', { class: 'row small', style: 'margin-top:10px;gap:16px' }, another, notYou));
+        doneBtn,
+        h('div', { class: 'row small', style: 'margin-top:12px;gap:16px' }, another, notYou));
       paintMine();
       wirePainting(myGrid);
-      status.textContent = 'Saved';
+      setSaveState('idle');
+    }
+    // confirmation shown after "I'm done"
+    function renderDone() {
+      const n = S.me.slots.size, m = S.me.maybe.size;
+      const hrs = (k) => { const x = (k * S.ev.slot) / 60; return x % 1 ? x.toFixed(1) : String(x); };
+      minePanel.replaceChildren(h('div', { class: 'card done' },
+        h('div', { class: 'big-check', 'aria-hidden': 'true', text: '✓' }),
+        h('h2', { text: `Thanks, ${S.me.name}. Your availability is saved.` }),
+        h('p', { class: 'muted', style: 'margin:4px 0 14px', text: n || m ? `You marked ${hrs(n)} hr free${m ? ` and ${hrs(m)} hr maybe` : ''}. You can close this page.` : 'You didn\'t mark any times. If that\'s a mistake, tap Edit.' }),
+        h('button', { class: 'btn', text: 'Edit my answers', onclick: () => { S.done = false; renderMine(); } })));
+      myGrid = null;
     }
 
     // painting: press on a cell, drag to make a rectangle; mode follows the first cell.
@@ -443,29 +481,51 @@
       grid.addEventListener('pointerup', end); grid.addEventListener('pointercancel', end); grid.addEventListener('lostpointercapture', end);
     }
 
-    let saveTimer = null, saving = false, dirty = false;
-    function queueSave() { dirty = true; status.textContent = 'Saving…'; status.classList.remove('err'); clearTimeout(saveTimer); saveTimer = setTimeout(save, 350); }
-    async function save() {
-      if (saving) return; if (!dirty || !S.me) return;
-      saving = true; dirty = false;
-      try {
-        await api('PUT', `/api/events/${id}/me`, { token: S.me.token, slots: [...S.me.slots], maybe: [...S.me.maybe] });
-        status.textContent = 'Saved ✓';
-        await refresh(); renderGroup(); renderSub(); renderAdmin();
-      } catch (e) {
-        status.textContent = e.message; status.classList.add('err');
-        if (e.status === 403) { store.del(`rufree:${id}:tok`); S.me = null; renderMine(); toast(e.message); }
-      } finally { saving = false; if (dirty) save(); }
+    let saveTimer = null, saving = null, dirty = false, retries = 0, retryTimer = null;
+    function queueSave() { dirty = true; setSaveState('saving'); clearTimeout(saveTimer); saveTimer = setTimeout(save, 350); }
+    // Saves the latest answers. Retries on network/server errors. Resolves true when everything is saved.
+    function save() {
+      if (saving) return saving.then(() => (dirty ? save() : !failedLast));
+      if (!S.me) return Promise.resolve(false);
+      if (!dirty) return Promise.resolve(!failedLast);
+      clearTimeout(retryTimer);
+      saving = (async () => {
+        dirty = false; setSaveState('saving');
+        try {
+          await api('PUT', `/api/events/${id}/me`, { token: S.me.token, slots: [...S.me.slots], maybe: [...S.me.maybe] });
+          failedLast = false; retries = 0;
+          if (!dirty) setSaveState('saved');
+          refresh().then(() => { renderGroup(); renderSub(); renderAdmin(); }).catch(() => {});
+        } catch (e) {
+          failedLast = true; dirty = true;
+          if (e.status === 403) { dirty = false; store.del(`rufree:${id}:tok`); S.me = null; renderMine(); setSaveState('failed', e.message); return; }
+          if (e.status && e.status < 500) { setSaveState('failed', `Not saved: ${e.message}`); return; }
+          if (retries < 3) { retries++; setSaveState('retrying'); retryTimer = setTimeout(save, [1000, 3000, 6000][retries - 1]); }
+          else setSaveState('failed');
+        }
+      })().finally(() => { saving = null; });
+      return saving.then(() => (dirty && !failedLast ? save() : !failedLast));
     }
-    window.addEventListener('beforeunload', (e) => { if (dirty || saving) { save(); e.preventDefault(); } });
+    let failedLast = false;
+    // last-chance save when the page is hidden or closed (phones rarely fire beforeunload)
+    const flush = () => {
+      if (!dirty || !S.me) return;
+      try { fetch(`/api/events/${id}/me`, { method: 'PUT', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: S.me.token, slots: [...S.me.slots], maybe: [...S.me.maybe] }) }); dirty = false; } catch {}
+    };
+    window.addEventListener('pagehide', flush);
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });
+    window.addEventListener('beforeunload', (e) => { if (dirty || saving || failedLast) { flush(); e.preventDefault(); } });
 
     // ---- group availability ----
     let groupGrid = null;
+    // 1 person = palest, everyone = darkest; steps spread across a wide light→dark teal range
+    const STOPS = [[226, 245, 242], [150, 214, 205], [64, 170, 160], [16, 110, 105], [5, 55, 54]];
     const shade = (n, max) => {
       if (!n || !max) return '#fff';
-      const t = n / max; // light → full green
-      const a = 0.18 + 0.82 * t;
-      return `rgba(21,138,134,${a.toFixed(3)})`;
+      const u = max <= 1 ? 1 : (n - 1) / (max - 1);
+      const x = u * (STOPS.length - 1), k = Math.min(Math.floor(x), STOPS.length - 2), f = x - k;
+      const c = STOPS[k].map((v, j) => Math.round(v + (STOPS[k + 1][j] - v) * f));
+      return `rgb(${c[0]},${c[1]},${c[2]})`;
     };
     function renderGroup() {
       const hidden = !S.admin && !S.counts;
@@ -481,7 +541,9 @@
       groupGrid = buildGrid('group');
       for (const c of groupGrid.querySelectorAll('.c')) c.style.background = shade(S.counts[+c.dataset.i] || 0, max);
       const ramp = h('span', { class: 'ramp' });
-      for (let k = 0; k <= Math.min(total, 5); k++) ramp.append(h('span', { style: `background:${shade(total ? Math.round(k * total / Math.min(total, 5)) : 0, Math.max(total, 1))}` }));
+      const steps = total <= 12 ? total : 12;
+      ramp.append(h('span', { style: 'background:#fff', title: '0 free' }));
+      for (let k = 1; k <= steps; k++) { const n = Math.round(k * total / steps); ramp.append(h('span', { style: `background:${shade(n, max)}`, title: `${n} free` })); }
       groupPanel.append(
         h('h2', null, h('span', { text: 'Everyone' })),
         h('div', { class: 'legend' }, h('span', { text: `0/${total} free` }), ramp, h('span', { text: `${total}/${total} free` })),
@@ -543,14 +605,28 @@
       for (const p of S.people) {
         const fmtH = (n) => { const x = (n * S.ev.slot) / 60; return x % 1 ? x.toFixed(1) : String(x); };
         const mbn = (p.maybe || []).length;
-        list.append(h('li', null,
-          h('div', null, h('div', { class: 'nm', text: p.name }), h('div', { class: 'meta', text: p.slots.length || mbn ? `${fmtH(p.slots.length)} hr free` + (mbn ? ` · ${fmtH(mbn)} hr maybe` : '') : 'Joined, nothing marked yet' })),
+        const open = S.viewing.has(p.id);
+        const toggle = h('button', { class: 'person-toggle', type: 'button', 'aria-expanded': String(open), onclick: () => {
+          open ? S.viewing.delete(p.id) : S.viewing.add(p.id); renderAdmin();
+        } },
+          h('span', { class: 'chev', 'aria-hidden': 'true', text: '▸' }),
+          h('span', null, h('span', { class: 'nm', text: p.name }), h('span', { class: 'meta', style: 'display:block', text: p.slots.length || mbn ? `${fmtH(p.slots.length)} hr free` + (mbn ? ` · ${fmtH(mbn)} hr maybe` : '') : 'Joined, nothing marked yet' })));
+        let pgrid = '';
+        if (open) {
+          const g = buildGrid('person');
+          const fs = new Set(p.slots), ms = new Set(p.maybe || []);
+          for (const c of g.querySelectorAll('.c')) { const i = +c.dataset.i; c.classList.toggle('on', fs.has(i)); c.classList.toggle('maybe', ms.has(i)); }
+          pgrid = h('div', { class: 'person-grid' },
+            h('div', { class: 'legend' }, h('span', null, h('span', { class: 'sw on' }), ' Free'), h('span', null, h('span', { class: 'sw maybe' }), ' Maybe'), h('span', null, h('span', { class: 'sw off' }), ' Not free')),
+            g);
+        }
+        list.append(h('li', { class: 'person' + (open ? ' open' : '') }, h('div', { class: 'person-head' }, toggle,
           h('button', { class: 'btn small danger', text: 'Remove', onclick: async () => {
             if (!confirm(`Remove ${p.name}'s answers? This also frees the name so it can be used again.`)) return;
             try { await api('DELETE', `/api/events/${id}/people/${p.id}`, null, adminHeaders()); toast(`Removed ${p.name}`);
               if (S.me && S.me.name === p.name) { store.del(`rufree:${id}:tok`); S.me = null; renderMine(); }
               await refresh(); renderGroup(); renderSub(); renderAdmin(); } catch (e) { toast(e.message); }
-          } })));
+          } })), pgrid));
       }
       const renameBtn = h('button', { class: 'btn small', text: 'Rename event', onclick: () => {
         const inp = h('input', { type: 'text', maxlength: 120, value: S.ev.title });
@@ -581,11 +657,11 @@
         h('span', null, h('strong', { text: 'Let guests see the group grid' }), h('span', { class: 'small muted', style: 'display:block', text: 'When off, guests only see their own grid. You always see everything.' })));
       adminCard.append(h('div', { class: 'card' },
         h('h2', { text: `People (${S.people.length})` }),
-        h('div', { class: 'small muted', text: 'Only you see this. Removing someone deletes their answers and frees their name.' }),
+        h('div', { class: 'small muted', text: 'Only you see this. Tap a name to see their grid. Removing someone deletes their answers and frees their name.' }),
         list, sgRow, renameRow));
     }
 
-    function renderAll() { renderPager(); renderMine(); renderGroup(); }
+    function renderAll() { renderPager(); if (S.done && S.me) renderDone(); else renderMine(); renderGroup(); renderAdmin(); }
     renderSub(); renderShare(); renderAll(); renderAdmin();
 
     // keep the group view fresh

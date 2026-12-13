@@ -160,3 +160,28 @@ input[type=text]:focus, select:focus { outline: 2px solid var(--green); outline-
 .check { display: flex; gap: 12px; align-items: flex-start; cursor: pointer; }
 .check input { width: 22px; height: 22px; margin: 1px 0 0; accent-color: var(--green); flex: none; }
 @media (min-width: 900px) { .grids.solo { grid-template-columns: minmax(0, 560px); } }
+
+/* ---- save feedback ---- */
+.status.pill { display: inline-flex; align-items: center; padding: 4px 10px; border-radius: 999px; font-size: 13px; font-weight: 600; background: var(--green-soft); color: var(--green-dark); }
+.status.pill.saving, .status.pill.retrying { background: #eef0ee; color: var(--muted); }
+.status.pill.failed { background: #fdecea; color: var(--danger); }
+.savebar { position: fixed; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom)); transform: translate(-50%, 30px); opacity: 0; pointer-events: none;
+  display: flex; align-items: center; gap: 12px; padding: 12px 18px; border-radius: 14px; font-weight: 600; font-size: 15px; z-index: 55;
+  background: var(--ink); color: #fff; box-shadow: 0 8px 24px rgba(0,0,0,.2); transition: opacity .2s, transform .2s; max-width: calc(100% - 24px); }
+.savebar.show { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+.savebar.saved { background: var(--green-dark); }
+.savebar.failed, .savebar.retrying { background: var(--danger); }
+.savebar .btn { min-height: 34px; background: #fff; color: var(--danger); border-color: #fff; }
+.banner { background: var(--green-soft); border: 1px solid #b5dedb; border-radius: 10px; padding: 10px 14px; margin: 4px 0 12px; font-size: 15px; }
+.card.done { text-align: center; padding: 28px 18px; }
+.big-check { width: 56px; height: 56px; border-radius: 50%; background: var(--green); color: #fff; font-size: 30px; line-height: 56px; margin: 0 auto 10px; font-weight: 700; }
+.error:not(:empty) { background: #fdecea; border: 1px solid #f1b5b0; padding: 10px 12px; border-radius: 8px; font-weight: 600; }
+
+/* ---- member grids (admin) ---- */
+.people li.person { display: block; }
+.person-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.person-toggle { display: flex; align-items: flex-start; gap: 8px; border: 0; background: none; padding: 4px 0; text-align: left; cursor: pointer; flex: 1; min-height: 44px; }
+.person-toggle .chev { display: inline-block; transition: transform .15s; color: var(--muted); margin-top: 1px; }
+.person-toggle[aria-expanded=true] .chev { transform: rotate(90deg); }
+.person-grid { margin: 8px 0 6px; max-width: 520px; }
+.grid.person .c { cursor: default; }
